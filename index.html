@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>平面圖點位標記 Demo（含手寫畫筆）</title>
+  <link rel="manifest" href="manifest.json">
+  <meta name="theme-color" content="#ffffff">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="點位標記">
+  <link rel="apple-touch-icon" href="icon.png">
+  <style>
+    canvas { border: 1px solid #888; position: absolute; left: 0; top: 0; }
+    #canvasContainer { position: relative; width: 800px; height: 600px; }
+    #output { white-space: pre-wrap; margin-top: 620px; }
+    #formContainer {
+      display: none; position: fixed; top: 10%; left: 50%; transform: translateX(-50%);
+      background: white; padding: 20px; border: 1px solid #ccc;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.2); z-index: 1000;
+    }
+    #formContainer input, #formContainer select, #formContainer button {
+      display: block; margin: 10px 0; width: 100%;
+    }
+    #formContainer img { max-width: 100%; margin-top: 10px; }
+    #tools { margin-top: 610px; display: flex; gap: 10px; }
+  </style>
+</head>
+<body>
+<h2>■ 平面圖點位標記 Demo + 手寫標註</h2>
+<input type="file" id="imgUpload" accept="image/*"><br><br>
+<div id="canvasContainer">
+  <canvas id="baseCanvas" width="800" height="600"></canvas>
+  <canvas id="markerCanvas" width="800" height="600"></canvas>
+  <canvas id="drawCanvas" width="800" height="600"></canvas>
+</div>
+<div id="tools">
+  <button onclick="clearDrawing()">🧽 清除手寫</button>
+  <button onclick="exportCombined()">📸 匯出整合圖</button>
+  <button onclick="exportJSON()">📤 匯出點位 JSON</button>
+</div>
+<pre id="output"></pre>
+
+<div id="formContainer">
+  <h3>新增點位</h3>
+  <input type="text" id="labelInput" placeholder="點位名稱">
+  <select id="categoryInput">
+    <option value="缺失">缺失</option>
+    <option value="改善">改善</option>
+    <option value="驗收">驗收</option>
+  </select>
+  <input type="file" id="photoInput" accept="image/*">
+  <img id="preview" src="" alt="">
+  <button onclick="saveMarker()">✅ 確認新增</button>
+  <button onclick="cancelMarker()">取消</button>
+</div>
+
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js')
+    .then(reg => console.log('Service Worker Registered'))
+    .catch(err => console.error('Service Worker Failed:', err));
+}
+
+const baseCanvas = document.getElementById('baseCanvas');
+const markerCanvas = document.getElementById('markerCanvas');
+const drawCanvas = document.getElementById('drawCanvas');
+const baseCtx = baseCanvas.getContext('2d');
+const markerCtx = markerCanvas.getContext('2d');
+const drawCtx = drawCanvas.getContext('2d');
+
+let img = new Image();
+let markers = [];
+let dragIndex = -1;
+let tempCoords = { x: 0, y: 0 };
+let isDrawing = false;
+
+// 上傳圖面
+imgUpload.addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = evt => {
+    img.src = evt.target.result;
+    img.onload = () => baseCtx.drawImage(img, 0, 0, baseCanvas.width, baseCanvas.height);
+  };
+  reader.readAsDataURL(file);
+});
+
+// 點擊新增點位
+markerCanvas.addEventListener('click', e => {
+  const rect = markerCanvas.getBoundingClientRect();
+  tempCoords.x = Math.round(e.clientX - rect.left);
+  tempCoords.y = Math.round(e.clientY - rect.top);
+  document.getElementById('formContainer').style.display = 'block';
+});
+
+// 拖曳點位未實作（可另加）
+
+// 畫筆手寫功能
+['mousedown','touchstart'].forEach(evt => drawCanvas.addEventListener(evt, e => {
+  isDrawing = true;
+  const { x, y } = getCoords(e);
+  drawCtx.beginPath();
+  drawCtx.moveTo(x, y);
+}));
+
+['mousemove','touchmove'].forEach(evt => drawCanvas.addEventListener(evt, e => {
+  if (!isDrawing) return;
+  const { x, y } = getCoords(e);
+  drawCtx.lineTo(x, y);
+  drawCtx.strokeStyle = 'black';
+  drawCtx.lineWidth = 2;
+  drawCtx.lineCap = 'round';
+  drawCtx.stroke();
+}));
+
+['mouseup','mouseleave','touchend'].forEach(evt => drawCanvas.addEventListener(evt, () => isDrawing = false));
+
+function getCoords(e) {
+  const rect = drawCanvas.getBoundingClientRect();
+  const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+  const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+  return { x, y };
+}
+
+// 表單行為
+photoInput.addEventListener('change', function(e) {
+  const file = e.target.files[0];
+  if (file) {
+    const reader = new FileReader();
+    reader.onload = evt => document.getElementById('preview').src = evt.target.result;
+    reader.readAsDataURL(file);
+  }
+});
+
+function saveMarker() {
+  const label = document.getElementById('labelInput').value || `點位${markers.length + 1}`;
+  const category = document.getElementById('categoryInput').value;
+  const photoDataUrl = document.getElementById('preview').src;
+  markers.push({ x: tempCoords.x, y: tempCoords.y, label, category, photo: photoDataUrl });
+  document.getElementById('formContainer').style.display = 'none';
+  document.getElementById('labelInput').value = '';
+  document.getElementById('photoInput').value = '';
+  document.getElementById('preview').src = '';
+  redrawMarkers();
+}
+
+function cancelMarker() {
+  document.getElementById('formContainer').style.display = 'none';
+  document.getElementById('labelInput').value = '';
+  document.getElementById('photoInput').value = '';
+  document.getElementById('preview').src = '';
+}
+
+function redrawMarkers() {
+  markerCtx.clearRect(0, 0, markerCanvas.width, markerCanvas.height);
+  markers.forEach((m, i) => {
+    const colorMap = { "缺失": "red", "改善": "orange", "驗收": "green", "未分類": "gray" };
+    markerCtx.beginPath();
+    markerCtx.arc(m.x, m.y, 6, 0, Math.PI * 2);
+    markerCtx.fillStyle = colorMap[m.category] || "black";
+    markerCtx.fill();
+    markerCtx.font = "12px sans-serif";
+    markerCtx.fillStyle = "black";
+    markerCtx.fillText(`${i + 1}.${m.label}`, m.x + 8, m.y - 8);
+  });
+}
+
+function clearDrawing() {
+  drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+}
+
+function exportCombined() {
+  const exportCanvas = document.createElement('canvas');
+  exportCanvas.width = 800;
+  exportCanvas.height = 600;
+  const exportCtx = exportCanvas.getContext('2d');
+  exportCtx.drawImage(baseCanvas, 0, 0);
+  exportCtx.drawImage(drawCanvas, 0, 0);
+  exportCtx.drawImage(markerCanvas, 0, 0);
+  const dataURL = exportCanvas.toDataURL('image/png');
+  const a = document.createElement('a');
+  a.href = dataURL;
+  a.download = 'export.png';
+  a.click();
+}
+
+function exportJSON() {
+  const json = JSON.stringify(markers, null, 2);
+  document.getElementById("output").textContent = json;
+}
+</script>
+</body>
+</html>

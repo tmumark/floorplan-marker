@@ -1,195 +1,881 @@
 <!DOCTYPE html>
 <html lang="zh-TW">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>平面圖點位標記 Demo（含手寫畫筆）</title>
-  <link rel="manifest" href="manifest.json">
-  <meta name="theme-color" content="#ffffff">
-  <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="點位標記">
-  <link rel="apple-touch-icon" href="icon.png">
-  <style>
-    canvas { border: 1px solid #888; position: absolute; left: 0; top: 0; }
-    #canvasContainer { position: relative; width: 800px; height: 600px; }
-    #output { white-space: pre-wrap; margin-top: 620px; }
-    #formContainer {
-      display: none; position: fixed; top: 10%; left: 50%; transform: translateX(-50%);
-      background: white; padding: 20px; border: 1px solid #ccc;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.2); z-index: 1000;
-    }
-    #formContainer input, #formContainer select, #formContainer button {
-      display: block; margin: 10px 0; width: 100%;
-    }
-    #formContainer img { max-width: 100%; margin-top: 10px; }
-    #tools { margin-top: 610px; display: flex; gap: 10px; }
-  </style>
-</head>說
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563eb">
+    <title>Floorplan Marker - 平面圖標記工具</title>
+    <link rel="manifest" href="manifest.json">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: #f8fafc;
+            touch-action: none;
+            overflow: hidden;
+        }
+
+        .toolbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            padding: 12px 16px;
+            display: flex;
+            gap: 8px;
+            align-items: center;
+            z-index: 1000;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        .btn {
+            padding: 8px 16px;
+            border: none;
+            border-radius: 8px;
+            background: #2563eb;
+            color: white;
+            font-size: 14px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn:hover {
+            background: #1d4ed8;
+            transform: translateY(-1px);
+        }
+
+        .btn.active {
+            background: #dc2626;
+        }
+
+        .btn.secondary {
+            background: #64748b;
+        }
+
+        .color-picker {
+            width: 40px;
+            height: 32px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+
+        .brush-size {
+            width: 80px;
+        }
+
+        .main-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            padding-top: 60px;
+            overflow: hidden;
+        }
+
+        .canvas-container {
+            position: relative;
+            width: 100%;
+            height: calc(100vh - 60px);
+            overflow: auto;
+            background: #ffffff;
+        }
+
+        #floorplan {
+            display: block;
+            max-width: 100%;
+            height: auto;
+            user-select: none;
+        }
+
+        #drawingCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            pointer-events: none;
+            z-index: 2;
+        }
+
+        #drawingCanvas.drawing-mode {
+            pointer-events: auto;
+        }
+
+        .point {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: #ef4444;
+            border: 3px solid white;
+            border-radius: 50%;
+            cursor: pointer;
+            transform: translate(-50%, -50%);
+            z-index: 10;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
+            transition: all 0.2s;
+        }
+
+        .point:hover {
+            transform: translate(-50%, -50%) scale(1.2);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+        }
+
+        .point.dragging {
+            transform: translate(-50%, -50%) scale(1.3);
+            z-index: 20;
+        }
+
+        .point.has-photos {
+            background: #10b981;
+        }
+
+        .modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            display: none;
+            z-index: 2000;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+
+        .modal.show {
+            display: flex;
+        }
+
+        .modal-content {
+            background: white;
+            border-radius: 12px;
+            padding: 24px;
+            width: 100%;
+            max-width: 500px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.3);
+        }
+
+        .modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 20px;
+        }
+
+        .modal-title {
+            font-size: 18px;
+            font-weight: 600;
+            color: #1f2937;
+        }
+
+        .close-btn {
+            background: none;
+            border: none;
+            font-size: 24px;
+            cursor: pointer;
+            color: #6b7280;
+            padding: 4px;
+        }
+
+        .form-group {
+            margin-bottom: 16px;
+        }
+
+        .form-label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 500;
+            color: #374151;
+        }
+
+        .form-input, .form-select, .form-textarea {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #d1d5db;
+            border-radius: 6px;
+            font-size: 14px;
+        }
+
+        .form-textarea {
+            min-height: 80px;
+            resize: vertical;
+        }
+
+        .photo-upload {
+            border: 2px dashed #d1d5db;
+            border-radius: 8px;
+            padding: 20px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .photo-upload:hover {
+            border-color: #2563eb;
+            background: #f8fafc;
+        }
+
+        .photo-upload.dragover {
+            border-color: #2563eb;
+            background: #eff6ff;
+        }
+
+        .photo-preview {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+            gap: 8px;
+            margin-top: 16px;
+        }
+
+        .photo-item {
+            position: relative;
+            aspect-ratio: 1;
+            border-radius: 6px;
+            overflow: hidden;
+        }
+
+        .photo-item img {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        .photo-remove {
+            position: absolute;
+            top: 4px;
+            right: 4px;
+            background: rgba(220, 38, 38, 0.9);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 8px;
+            justify-content: flex-end;
+            margin-top: 24px;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        @media (max-width: 768px) {
+            .toolbar {
+                flex-wrap: wrap;
+                padding: 8px;
+            }
+            
+            .btn {
+                padding: 6px 12px;
+                font-size: 12px;
+            }
+            
+            .modal-content {
+                margin: 10px;
+                padding: 16px;
+            }
+        }
+    </style>
+</head>
 <body>
-<h2>■ 平面圖點位標記 Demo + 手寫標註</h2>
-<input type="file" id="imgUpload" accept="image/*"><br><br>
-<div id="canvasContainer">
-  <canvas id="baseCanvas" width="800" height="600"></canvas>
-  <canvas id="markerCanvas" width="800" height="600"></canvas>
-  <canvas id="drawCanvas" width="800" height="600"></canvas>
-</div>
-<div id="tools">
-  <button onclick="clearDrawing()">🧽 清除手寫</button>
-  <button onclick="exportCombined()">📸 匯出整合圖</button>
-  <button onclick="exportJSON()">📤 匯出點位 JSON</button>
-</div>
-<pre id="output"></pre>
+    <div class="toolbar">
+        <button class="btn" id="loadImageBtn">載入平面圖</button>
+        <button class="btn" id="addPointBtn">新增點位</button>
+        <button class="btn" id="drawBtn">畫筆</button>
+        <button class="btn secondary" id="eraseBtn">橡皮擦</button>
+        <input type="color" class="color-picker" id="colorPicker" value="#ef4444">
+        <input type="range" class="brush-size" id="brushSize" min="1" max="20" value="3">
+        <button class="btn secondary" id="clearDrawBtn">清除畫筆</button>
+        <button class="btn secondary" id="saveBtn">儲存資料</button>
+        <button class="btn secondary" id="loadBtn">載入資料</button>
+    </div>
 
-<div id="formContainer">
-  <h3>新增點位</h3>
-  <input type="text" id="labelInput" placeholder="點位名稱">
-  <select id="categoryInput">
-    <option value="缺失">缺失</option>
-    <option value="改善">改善</option>
-    <option value="驗收">驗收</option>
-  </select>
-  <input type="file" id="photoInput" accept="image/*">
-  <img id="preview" src="" alt="">
-  <button onclick="saveMarker()">✅ 確認新增</button>
-  <button onclick="cancelMarker()">取消</button>
-</div>
+    <div class="main-container">
+        <div class="canvas-container" id="canvasContainer">
+            <img id="floorplan" alt="平面圖">
+            <canvas id="drawingCanvas"></canvas>
+        </div>
+    </div>
 
-<script>
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('service-worker.js')
-    .then(reg => console.log('Service Worker Registered'))
-    .catch(err => console.error('Service Worker Failed:', err));
-}
+    <!-- 點位編輯模態框 -->
+    <div class="modal" id="pointModal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 class="modal-title">編輯點位</h3>
+                <button class="close-btn" id="closeModal">&times;</button>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">標題</label>
+                <input type="text" class="form-input" id="pointTitle" placeholder="輸入標題...">
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">類別</label>
+                <select class="form-select" id="pointCategory">
+                    <option value="">請選擇類別</option>
+                    <option value="電梯">電梯</option>
+                    <option value="消防設備">消防設備</option>
+                    <option value="安全門">安全門</option>
+                    <option value="樓梯">樓梯</option>
+                    <option value="機電設備">機電設備</option>
+                    <option value="其他">其他</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">年度</label>
+                <input type="number" class="form-input" id="pointYear" value="2025" min="2020" max="2030">
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">備註</label>
+                <textarea class="form-textarea" id="pointNote" placeholder="輸入備註..."></textarea>
+            </div>
+            
+            <div class="form-group">
+                <label class="form-label">照片上傳</label>
+                <div class="photo-upload" id="photoUpload">
+                    <p>點擊或拖曳照片至此處</p>
+                    <small>支援 JPG, PNG, GIF 格式</small>
+                </div>
+                <input type="file" class="file-input" id="photoInput" multiple accept="image/*">
+                <div class="photo-preview" id="photoPreview"></div>
+            </div>
+            
+            <div class="modal-actions">
+                <button class="btn secondary" id="deletePointBtn">刪除點位</button>
+                <button class="btn" id="savePointBtn">儲存</button>
+            </div>
+        </div>
+    </div>
 
-const baseCanvas = document.getElementById('baseCanvas');
-const markerCanvas = document.getElementById('markerCanvas');
-const drawCanvas = document.getElementById('drawCanvas');
-const baseCtx = baseCanvas.getContext('2d');
-const markerCtx = markerCanvas.getContext('2d');
-const drawCtx = drawCanvas.getContext('2d');
+    <input type="file" id="imageInput" accept="image/*" style="display: none;">
+    <input type="file" id="dataInput" accept=".json" style="display: none;">
 
-let img = new Image();
-let markers = [];
-let dragIndex = -1;
-let tempCoords = { x: 0, y: 0 };
-let isDrawing = false;
-
-// 上傳圖面
-imgUpload.addEventListener('change', e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = evt => {
-    img.src = evt.target.result;
-    img.onload = () => baseCtx.drawImage(img, 0, 0, baseCanvas.width, baseCanvas.height);
-  };
-  reader.readAsDataURL(file);
-});
-
-// 點擊新增點位
-markerCanvas.addEventListener('click', e => {
-  const rect = markerCanvas.getBoundingClientRect();
-  tempCoords.x = Math.round(e.clientX - rect.left);
-  tempCoords.y = Math.round(e.clientY - rect.top);
-  document.getElementById('formContainer').style.display = 'block';
-});
-
-// 拖曳點位未實作（可另加）
-
-// 畫筆手寫功能
-['mousedown','touchstart'].forEach(evt => drawCanvas.addEventListener(evt, e => {
-  isDrawing = true;
-  const { x, y } = getCoords(e);
-  drawCtx.beginPath();
-  drawCtx.moveTo(x, y);
-}));
-
-['mousemove','touchmove'].forEach(evt => drawCanvas.addEventListener(evt, e => {
-  if (!isDrawing) return;
-  const { x, y } = getCoords(e);
-  drawCtx.lineTo(x, y);
-  drawCtx.strokeStyle = 'black';
-  drawCtx.lineWidth = 2;
-  drawCtx.lineCap = 'round';
-  drawCtx.stroke();
-}));
-
-['mouseup','mouseleave','touchend'].forEach(evt => drawCanvas.addEventListener(evt, () => isDrawing = false));
-
-function getCoords(e) {
-  const rect = drawCanvas.getBoundingClientRect();
-  const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
-  const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
-  return { x, y };
-}
-
-// 表單行為
-photoInput.addEventListener('change', function(e) {
-  const file = e.target.files[0];
-  if (file) {
-    const reader = new FileReader();
-    reader.onload = evt => document.getElementById('preview').src = evt.target.result;
-    reader.readAsDataURL(file);
-  }
-});
-
-function saveMarker() {
-  const label = document.getElementById('labelInput').value || `點位${markers.length + 1}`;
-  const category = document.getElementById('categoryInput').value;
-  const photoDataUrl = document.getElementById('preview').src;
-  markers.push({ x: tempCoords.x, y: tempCoords.y, label, category, photo: photoDataUrl });
-  document.getElementById('formContainer').style.display = 'none';
-  document.getElementById('labelInput').value = '';
-  document.getElementById('photoInput').value = '';
-  document.getElementById('preview').src = '';
-  redrawMarkers();
-}
-
-function cancelMarker() {
-  document.getElementById('formContainer').style.display = 'none';
-  document.getElementById('labelInput').value = '';
-  document.getElementById('photoInput').value = '';
-  document.getElementById('preview').src = '';
-}
-
-function redrawMarkers() {
-  markerCtx.clearRect(0, 0, markerCanvas.width, markerCanvas.height);
-  markers.forEach((m, i) => {
-    const colorMap = { "缺失": "red", "改善": "orange", "驗收": "green", "未分類": "gray" };
-    markerCtx.beginPath();
-    markerCtx.arc(m.x, m.y, 6, 0, Math.PI * 2);
-    markerCtx.fillStyle = colorMap[m.category] || "black";
-    markerCtx.fill();
-    markerCtx.font = "12px sans-serif";
-    markerCtx.fillStyle = "black";
-    markerCtx.fillText(`${i + 1}.${m.label}`, m.x + 8, m.y - 8);
-  });
-}
-
-function clearDrawing() {
-  drawCtx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
-}
-
-function exportCombined() {
-  const exportCanvas = document.createElement('canvas');
-  exportCanvas.width = 800;
-  exportCanvas.height = 600;
-  const exportCtx = exportCanvas.getContext('2d');
-  exportCtx.drawImage(baseCanvas, 0, 0);
-  exportCtx.drawImage(drawCanvas, 0, 0);
-  exportCtx.drawImage(markerCanvas, 0, 0);
-  const dataURL = exportCanvas.toDataURL('image/png');
-  const a = document.createElement('a');
-  a.href = dataURL;
-  a.download = 'export.png';
-  a.click();
-}
-
-function exportJSON() {
-  const json = JSON.stringify(markers, null, 2);
-  document.getElementById("output").textContent = json;
-}
-</script>
-</body>
-</html>
+    <script>
+        class FloorplanMarker {
+            constructor() {
+                this.points = [];
+                this.currentPoint = null;
+                this.isDrawing = false;
+                this.lastX = 0;
+                this.lastY = 0;
+                this.drawingMode = false;
+                this.isDragging = false;
+                this.dragPoint = null;
+                
+                this.initElements();
+                this.initEventListeners();
+                this.initCanvas();
+            }
+            
+            initElements() {
+                this.floorplan = document.getElementById('floorplan');
+                this.canvas = document.getElementById('drawingCanvas');
+                this.ctx = this.canvas.getContext('2d');
+                this.canvasContainer = document.getElementById('canvasContainer');
+                this.pointModal = document.getElementById('pointModal');
+                
+                // 設置畫布樣式
+                this.ctx.lineCap = 'round';
+                this.ctx.lineJoin = 'round';
+            }
+            
+            initEventListeners() {
+                // 工具按鈕
+                document.getElementById('loadImageBtn').addEventListener('click', () => {
+                    document.getElementById('imageInput').click();
+                });
+                
+                document.getElementById('addPointBtn').addEventListener('click', () => {
+                    this.setMode('point');
+                });
+                
+                document.getElementById('drawBtn').addEventListener('click', () => {
+                    this.setMode('draw');
+                });
+                
+                document.getElementById('eraseBtn').addEventListener('click', () => {
+                    this.setMode('erase');
+                });
+                
+                document.getElementById('clearDrawBtn').addEventListener('click', () => {
+                    this.clearDrawing();
+                });
+                
+                document.getElementById('saveBtn').addEventListener('click', () => {
+                    this.saveData();
+                });
+                
+                document.getElementById('loadBtn').addEventListener('click', () => {
+                    document.getElementById('dataInput').click();
+                });
+                
+                // 圖片載入
+                document.getElementById('imageInput').addEventListener('change', (e) => {
+                    this.loadImage(e.target.files[0]);
+                });
+                
+                // 資料載入
+                document.getElementById('dataInput').addEventListener('change', (e) => {
+                    this.loadData(e.target.files[0]);
+                });
+                
+                // 畫布事件
+                this.canvasContainer.addEventListener('click', (e) => {
+                    if (!this.drawingMode && !this.isDragging) {
+                        this.handleCanvasClick(e);
+                    }
+                });
+                
+                this.canvasContainer.addEventListener('mousedown', (e) => {
+                    this.handleMouseDown(e);
+                });
+                
+                this.canvasContainer.addEventListener('mousemove', (e) => {
+                    this.handleMouseMove(e);
+                });
+                
+                this.canvasContainer.addEventListener('mouseup', (e) => {
+                    this.handleMouseUp(e);
+                });
+                
+                // 觸控事件
+                this.canvasContainer.addEventListener('touchstart', (e) => {
+                    e.preventDefault();
+                    this.handleMouseDown(e.touches[0]);
+                });
+                
+                this.canvasContainer.addEventListener('touchmove', (e) => {
+                    e.preventDefault();
+                    this.handleMouseMove(e.touches[0]);
+                });
+                
+                this.canvasContainer.addEventListener('touchend', (e) => {
+                    e.preventDefault();
+                    this.handleMouseUp(e);
+                });
+                
+                // 模態框事件
+                document.getElementById('closeModal').addEventListener('click', () => {
+                    this.hideModal();
+                });
+                
+                document.getElementById('savePointBtn').addEventListener('click', () => {
+                    this.saveCurrentPoint();
+                });
+                
+                document.getElementById('deletePointBtn').addEventListener('click', () => {
+                    this.deleteCurrentPoint();
+                });
+                
+                // 照片上傳
+                this.initPhotoUpload();
+                
+                // 點擊模態框外部關閉
+                this.pointModal.addEventListener('click', (e) => {
+                    if (e.target === this.pointModal) {
+                        this.hideModal();
+                    }
+                });
+            }
+            
+            initCanvas() {
+                this.resizeCanvas();
+                window.addEventListener('resize', () => {
+                    this.resizeCanvas();
+                });
+            }
+            
+            resizeCanvas() {
+                if (this.floorplan.naturalWidth) {
+                    this.canvas.width = this.floorplan.clientWidth;
+                    this.canvas.height = this.floorplan.clientHeight;
+                    this.canvas.style.width = this.floorplan.clientWidth + 'px';
+                    this.canvas.style.height = this.floorplan.clientHeight + 'px';
+                }
+            }
+            
+            setMode(mode) {
+                // 重置所有按鈕狀態
+                document.querySelectorAll('.btn').forEach(btn => {
+                    btn.classList.remove('active');
+                });
+                
+                this.drawingMode = false;
+                this.canvas.classList.remove('drawing-mode');
+                
+                if (mode === 'draw' || mode === 'erase') {
+                    this.drawingMode = true;
+                    this.canvas.classList.add('drawing-mode');
+                    document.getElementById(mode === 'draw' ? 'drawBtn' : 'eraseBtn')
+                        .classList.add('active');
+                } else if (mode === 'point') {
+                    document.getElementById('addPointBtn').classList.add('active');
+                }
+                
+                this.currentMode = mode;
+            }
+            
+            loadImage(file) {
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    this.floorplan.src = e.target.result;
+                    this.floorplan.onload = () => {
+                        this.resizeCanvas();
+                    };
+                };
+                reader.readAsDataURL(file);
+            }
+            
+            handleCanvasClick(e) {
+                if (this.currentMode === 'point') {
+                    this.addPoint(e);
+                }
+            }
+            
+            handleMouseDown(e) {
+                if (this.drawingMode) {
+                    this.startDrawing(e);
+                } else {
+                    // 檢查是否點擊到點位
+                    const clickedPoint = this.getPointAtPosition(e.clientX, e.clientY);
+                    if (clickedPoint) {
+                        this.startDragging(clickedPoint, e);
+                    }
+                }
+            }
+            
+            handleMouseMove(e) {
+                if (this.isDrawing && this.drawingMode) {
+                    this.draw(e);
+                } else if (this.isDragging) {
+                    this.dragPoint.element.style.left = (e.clientX - this.canvasContainer.offsetLeft) + 'px';
+                    this.dragPoint.element.style.top = (e.clientY - this.canvasContainer.offsetTop) + 'px';
+                }
+            }
+            
+            handleMouseUp(e) {
+                if (this.isDrawing) {
+                    this.stopDrawing();
+                } else if (this.isDragging) {
+                    this.stopDragging(e);
+                }
+            }
+            
+            getPointAtPosition(x, y) {
+                const rect = this.canvasContainer.getBoundingClientRect();
+                const relativeX = x - rect.left;
+                const relativeY = y - rect.top;
+                
+                return this.points.find(point => {
+                    const pointRect = point.element.getBoundingClientRect();
+                    const pointCenterX = pointRect.left + pointRect.width / 2 - rect.left;
+                    const pointCenterY = pointRect.top + pointRect.height / 2 - rect.top;
+                    
+                    const distance = Math.sqrt(
+                        Math.pow(relativeX - pointCenterX, 2) + 
+                        Math.pow(relativeY - pointCenterY, 2)
+                    );
+                    
+                    return distance <= 15; // 點擊容差
+                });
+            }
+            
+            startDragging(point, e) {
+                this.isDragging = true;
+                this.dragPoint = point;
+                point.element.classList.add('dragging');
+                
+                // 如果點擊時間短，則視為編輯
+                this.dragStartTime = Date.now();
+            }
+            
+            stopDragging(e) {
+                if (this.isDragging && this.dragPoint) {
+                    this.dragPoint.element.classList.remove('dragging');
+                    
+                    // 更新點位座標
+                    const rect = this.canvasContainer.getBoundingClientRect();
+                    const x = (e.clientX - rect.left) / this.floorplan.clientWidth;
+                    const y = (e.clientY - rect.top) / this.floorplan.clientHeight;
+                    
+                    this.dragPoint.x = x;
+                    this.dragPoint.y = y;
+                    
+                    // 如果拖曳時間很短，則打開編輯框
+                    if (Date.now() - this.dragStartTime < 200) {
+                        this.editPoint(this.dragPoint);
+                    }
+                    
+                    this.isDragging = false;
+                    this.dragPoint = null;
+                }
+            }
+            
+            startDrawing(e) {
+                this.isDrawing = true;
+                const rect = this.canvas.getBoundingClientRect();
+                this.lastX = e.clientX - rect.left;
+                this.lastY = e.clientY - rect.top;
+                
+                this.ctx.globalCompositeOperation = this.currentMode === 'erase' ? 'destination-out' : 'source-over';
+                this.ctx.strokeStyle = document.getElementById('colorPicker').value;
+                this.ctx.lineWidth = document.getElementById('brushSize').value;
+                
+                this.ctx.beginPath();
+                this.ctx.moveTo(this.lastX, this.lastY);
+            }
+            
+            draw(e) {
+                if (!this.isDrawing) return;
+                
+                const rect = this.canvas.getBoundingClientRect();
+                const currentX = e.clientX - rect.left;
+                const currentY = e.clientY - rect.top;
+                
+                this.ctx.lineTo(currentX, currentY);
+                this.ctx.stroke();
+                
+                this.lastX = currentX;
+                this.lastY = currentY;
+            }
+            
+            stopDrawing() {
+                this.isDrawing = false;
+                this.ctx.beginPath();
+            }
+            
+            clearDrawing() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+            }
+            
+            addPoint(e) {
+                const rect = this.canvasContainer.getBoundingClientRect();
+                const x = (e.clientX - rect.left) / this.floorplan.clientWidth;
+                const y = (e.clientY - rect.top) / this.floorplan.clientHeight;
+                
+                const point = {
+                    id: Date.now(),
+                    x: x,
+                    y: y,
+                    title: '',
+                    category: '',
+                    note: '',
+                    year: 2025,
+                    photos: []
+                };
+                
+                this.points.push(point);
+                this.renderPoint(point);
+                this.editPoint(point);
+            }
+            
+            renderPoint(point) {
+                const element = document.createElement('div');
+                element.className = 'point';
+                element.style.left = (point.x * this.floorplan.clientWidth) + 'px';
+                element.style.top = (point.y * this.floorplan.clientHeight) + 'px';
+                
+                if (point.photos && point.photos.length > 0) {
+                    element.classList.add('has-photos');
+                }
+                
+                point.element = element;
+                this.canvasContainer.appendChild(element);
+            }
+            
+            editPoint(point) {
+                this.currentPoint = point;
+                
+                document.getElementById('pointTitle').value = point.title || '';
+                document.getElementById('pointCategory').value = point.category || '';
+                document.getElementById('pointNote').value = point.note || '';
+                document.getElementById('pointYear').value = point.year || 2025;
+                
+                this.renderPhotoPreview();
+                this.showModal();
+            }
+            
+            saveCurrentPoint() {
+                if (!this.currentPoint) return;
+                
+                this.currentPoint.title = document.getElementById('pointTitle').value;
+                this.currentPoint.category = document.getElementById('pointCategory').value;
+                this.currentPoint.note = document.getElementById('pointNote').value;
+                this.currentPoint.year = parseInt(document.getElementById('pointYear').value);
+                
+                // 更新點位樣式
+                if (this.currentPoint.photos && this.currentPoint.photos.length > 0) {
+                    this.currentPoint.element.classList.add('has-photos');
+                } else {
+                    this.currentPoint.element.classList.remove('has-photos');
+                }
+                
+                this.hideModal();
+            }
+            
+            deleteCurrentPoint() {
+                if (!this.currentPoint) return;
+                
+                const index = this.points.indexOf(this.currentPoint);
+                if (index > -1) {
+                    this.points.splice(index, 1);
+                    this.currentPoint.element.remove();
+                }
+                
+                this.hideModal();
+            }
+            
+            showModal() {
+                this.pointModal.classList.add('show');
+            }
+            
+            hideModal() {
+                this.pointModal.classList.remove('show');
+                this.currentPoint = null;
+            }
+            
+            initPhotoUpload() {
+                const photoUpload = document.getElementById('photoUpload');
+                const photoInput = document.getElementById('photoInput');
+                
+                photoUpload.addEventListener('click', () => {
+                    photoInput.click();
+                });
+                
+                photoUpload.addEventListener('dragover', (e) => {
+                    e.preventDefault();
+                    photoUpload.classList.add('dragover');
+                });
+                
+                photoUpload.addEventListener('dragleave', () => {
+                    photoUpload.classList.remove('dragover');
+                });
+                
+                photoUpload.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    photoUpload.classList.remove('dragover');
+                    this.handlePhotoFiles(e.dataTransfer.files);
+                });
+                
+                photoInput.addEventListener('change', (e) => {
+                    this.handlePhotoFiles(e.target.files);
+                });
+            }
+            
+            handlePhotoFiles(files) {
+                if (!this.currentPoint) return;
+                
+                Array.from(files).forEach(file => {
+                    if (file.type.startsWith('image/')) {
+                        const reader = new FileReader();
+                        reader.onload = (e) => {
+                            this.currentPoint.photos.push({
+                                id: Date.now() + Math.random(),
+                                name: file.name,
+                                data: e.target.result,
+                                size: file.size
+                            });
+                            this.renderPhotoPreview();
+                        };
+                        reader.readAsDataURL(file);
+                    }
+                });
+            }
+            
+            renderPhotoPreview() {
+                const preview = document.getElementById('photoPreview');
+                preview.innerHTML = '';
+                
+                if (!this.currentPoint || !this.currentPoint.photos) return;
+                
+                this.currentPoint.photos.forEach((photo, index) => {
+                    const item = document.createElement('div');
+                    item.className = 'photo-item';
+                    item.innerHTML = `
+                        <img src="${photo.data}" alt="${photo.name}">
+                        <button class="photo-remove" onclick="floorplanMarker.removePhoto(${index})">&times;</button>
+                    `;
+                    preview.appendChild(item);
+                });
+            }
+            
+            removePhoto(index) {
+                if (this.currentPoint && this.currentPoint.photos) {
+                    this.currentPoint.photos.splice(index, 1);
+                    this.renderPhotoPreview();
+                }
+            }
+            
+            saveData() {
+                const canvasData = this.canvas.toDataURL();
+                const data = {
+                    points: this.points.map(point => ({
+                        id: point.id,
+                        x: point.x,
+                        y: point.y,
+                        title: point.title,
+                        category: point.category,
+                        note: point.note,
+                        year: point.year,
+                        photos: point.photos
+                    })),
+                    drawing: canvasData,
+                    timestamp: new Date().toISOString()
+                };
+                
+                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `floorplan-data-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+            
+            loadData(file) {
+                if (!file) return;
+                
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        
+                        // 清除現有點位
+                        this.points.forEach(point => {
+                            if (point.element) point.element.remove();
+                        });
+                        this.points = [];
+                        
+                        // 載入點位
+                        if (data.points) {
+                            data.points.forEach(pointData => {
+                                const point = { ...pointData };
+                                this.points.push(point);
+                                this.renderPoint(point);
+                            });
+                        }
+                        
+                        // 載入畫布
+                        if (data.drawing) {
+                            const img = new Image();
+                            img.onload = () => {
+                                this.ctx
